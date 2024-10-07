@@ -18,7 +18,14 @@
 # limitations under the License.
 ##########################################################################
 
-CMINTERFACE="wan0"
+source /etc/device.properties
+
+if [ "$WAN0_IS_DUMMY" = "true" ]; then
+    CMINTERFACE="privbr"
+else
+    CMINTERFACE="wan0"
+fi
+
 WANINTERFACE="erouter0"
 
 if [ -f /etc/waninfo.sh ]; then

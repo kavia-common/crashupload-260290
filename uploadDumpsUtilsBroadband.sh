@@ -21,7 +21,6 @@
 if [ -f /lib/rdk/utils.sh ];then
      . /lib/rdk/utils.sh
 fi
-CMINTERFACE="wan0"
 
 if [ -f /etc/waninfo.sh ]; then
     . /etc/waninfo.sh
