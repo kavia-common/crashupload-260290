@@ -1565,6 +1565,18 @@ processDumps()
 		     #Removing the HEADER of the corefile due to ecryptfs limitation as file can't be open when it exceeds 140 characters.
 		     dumpName="${dumpName#*_}"
 		fi
+		# For long APP Name
+		if [ "${#dumpName}" -ge "135" ]; then
+                    #Remove the processname from the file name and if possible limit the name to 20 chars
+                    logMessage "The file name is still greater than 135 charecters try trimming the processname to 20 chars from the filename"
+                    logMessage "The Current File Name : ${dumpName}"
+                    appends_pname="${pname:0:20}"
+                    cpname="${pname}"
+                    logMessage "Change the process name $cpname to $appends_pname "
+                    dumpName="${dumpName//$cpname/$appends_pname}"
+                    logMessage "Changed File Name : ${dumpName}"
+                fi
+
                 if [ "$DEVICE_TYPE" = "hybrid" ] || [ "$DEVICE_TYPE" = "mediaclient" ];then
                     logFileCopy 0
                 fi
