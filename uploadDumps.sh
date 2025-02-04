@@ -1211,7 +1211,7 @@ VERSION_FILE_PATH="/${VERSION_FILE}"
 boxType=$BOX_TYPE
 if [ "$DEVICE_TYPE" = "broadband" ];then
     #we are swaping dmcli and device.properties since dmcli will not work once rbus service is down
-    modNum=`cat /etc/device.properties | grep MODEL_NUM | cut -f2 -d=`
+    modNum=$MODEL_NUM
     if [ ! "$modNum" ];then
         modNum=`dmcli eRT getv Device.DeviceInfo.ModelName | grep value | cut -d ":" -f 3 | tr -d ' ' `
     fi
