@@ -102,10 +102,6 @@ if [ -f /etc/os-release ] || [ "$DEVICE_TYPE" = "broadband" ];then
     TLS="--tlsv1.2"
 fi
 
-if [ -f $RDK_PATH/mtlsUtils.sh ]; then
-     . $RDK_PATH/mtlsUtils.sh
-fi
-
 if [ "$DEVICE_TYPE" != "broadband" ]; then
     CURL_LOG_OPTION="%{http_code} %{remote_ip} %{remote_port}"
 else
@@ -894,24 +890,16 @@ uploadToS3()
         URLENCODE_STRING="--data-urlencode \"md5=$S3_MD5SUM\""
     fi
 
-    mTlsCrashdumpUpload="false"
     bootstrapSsrUrl=""
+    logMessage "$DEVICE_TYPE/$MODEL_NUM MTLS Crashdump upload"
     if [ "$DEVICE_TYPE" = "hybrid" ] || [ "$DEVICE_TYPE" = "mediaclient" ]; then
-       mTlsCrashdumpUpload=$(tr181Set Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.Feature.MTLS.mTlsCrashdumpUpload.Enable 2>&1 > /dev/null)
        bootstrapSsrUrl=$(tr181Set Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.Feature.CrashportalEndpoint.URL 2>&1 > /dev/null)
-       logMessage "mTlsCrashdumpUpload:$mTlsCrashdumpUpload"
     fi
     if [ "$bootstrapSsrUrl" ]; then
        S3_AMAZON_SIGNING_URL="$bootstrapSsrUrl"
        logMessage "Overriding the S3 Amazon SIgning URL: $S3_AMAZON_SIGNING_URL"
     fi
-    #Setting MTLS Creds for S3 Upload
-    if [ "$FORCE_MTLS" = "true" ] || [ "$mTlsCrashdumpUpload" = "true" ]; then
-       logMessage "MTLS prefered for CrashdumpUpload"
-       CERT=`getMtlsCreds uploadDumpsHDD.sh /etc/ssl/certs/cpe-clnt.xcal.tv.cert.pem /tmp/uydrgopwxyem`
-    else
-       CERT=""
-    fi
+
     if [ ! -f /etc/ssl/certs/cpe-clnt.xcal.tv.cert.pem ]; then
        logMessage "Using Xpki cert for CrashdumpUpload"
     fi

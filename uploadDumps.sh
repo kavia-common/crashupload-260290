@@ -98,10 +98,6 @@ if [ -f $RDK_PATH/utils.sh ];then
      . $RDK_PATH/utils.sh
 fi
 
-if [ -f /lib/rdk/mtlsUtils.sh ];then
-     . /lib/rdk/mtlsUtils.sh
-fi
-
 if [ -f /lib/rdk/uploadDumpsUtilsDevice.sh ];then
      . /lib/rdk/uploadDumpsUtilsDevice.sh
 fi
@@ -1006,38 +1002,23 @@ uploadToS3()
         S3_MD5SUM="$(openssl md5 -binary < $updatedfile | openssl enc -base64)"
         URLENCODE_STRING="--data-urlencode \"md5=$S3_MD5SUM\""
     fi
-    mTlsCrashdumpUpload="false"
     crashportalEndpointUrl=""
+    logMessage "$DEVICE_TYPE/$MODEL_NUM MTLS Crashdump upload"
     if [ "$DEVICE_TYPE" = "hybrid" ] || [ "$DEVICE_TYPE" = "mediaclient" ]; then
-       mTlsCrashdumpUpload=$(tr181Set Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.Feature.MTLS.mTlsCrashdumpUpload.Enable 2>&1 > /dev/null)
        crashportalEndpointUrl=$(tr181Set Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.Feature.CrashportalEndpoint.URL 2>&1 > /dev/null)
-       logMessage "mTlsCrashdumpUpload:$mTlsCrashdumpUpload"
     fi
     if [ "$crashportalEndpointUrl" ]; then
        S3_AMAZON_SIGNING_URL="$crashportalEndpointUrl"
        logMessage "Overriding the S3 Amazon SIgning URL: $S3_AMAZON_SIGNING_URL"
     fi
     if [ "$DEVICE_TYPE" = "broadband" ]; then
-       if [ "$partnerId" = "sky-uk" ]
-       then
-           mTlsCrashdumpUpload="true"
-       else
-           mTlsCrashdumpUpload=`dmcli eRT getv Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.Feature.MTLS.mTlsCrashdumpUpload.Enable| grep value | cut -d ":" -f 3 | tr -d ' '`
-       fi
-       logMessage "mTlsCrashdumpUpload:$mTlsCrashdumpUpload"
        URL=`dmcli eRT getv Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.Feature.CrashUpload.S3SigningUrl |grep value | awk '{print $5}'`
-       if [ "$URL" ] && [ "$mTlsCrashdumpUpload" = "true" ]; then
+       if [ "$URL" ]; then
                S3_AMAZON_SIGNING_URL="$URL"
                logMessage "Overriding the S3 Amazon SIgning URL: $S3_AMAZON_SIGNING_URL"
        fi
     fi
-    #Setting MTLS Creds for S3 Upload
-    if [ "$FORCE_MTLS" = "true" ] || [ "$mTlsCrashdumpUpload" = "true" ]; then
-       logMessage "MTLS prefered for CrashdumpUpload"
-       CERT=`getMtlsCreds uploadDumps.sh /etc/ssl/certs/cpe-clnt.xcal.tv.cert.pem /tmp/uydrgopwxyem`
-    else
-       CERT=""
-    fi
+
     if [ ! -f /etc/ssl/certs/cpe-clnt.xcal.tv.cert.pem ]; then
        logMessage "Using Xpki cert for CrashdumpUpload"
     fi
@@ -1075,16 +1056,13 @@ uploadToS3()
         fi
     fi
     FQDN=`echo "$S3_AMAZON_SIGNING_URL" | awk -F/ '{print $3}'`
-    if [ "$mTlsCrashdumpUpload" == "true" ]; then
-	if [ "$DEVICE_TYPE" = "broadband" ]; then
-              local ec=` exec_curl_mtls "$CURL_ARGS" "DumpUL" "$FQDN"`
-	elif [ "$DEVICE_TYPE" = "mediaclient" ]; then
+    if [ "$DEVICE_TYPE" = "broadband" ]; then
+        local ec=` exec_curl_mtls "$CURL_ARGS" "DumpUL" "$FQDN"`
+    elif [ "$DEVICE_TYPE" = "mediaclient" ]; then
               ec=` exec_curl_mtls "$CURL_ARGS" "logMessage"`
-	fi
     else
-        CURL_CMD="curl $CERT $CURL_ARGS"
-        status=` eval $CURL_CMD > $HTTP_CODE`
-        local ec=$?
+        echo "[ERROR] Unknown DEVICE_TYPE: $DEVICE_TYPE"
+        ec=1
     fi
 
     if [ "$DEVICE_TYPE" != "broadband" ]; then
@@ -1149,19 +1127,13 @@ uploadToS3()
                 fi
             fi
 	    fqdn=`echo "$S3_URL" | awk -F/ '{print $3}'`
-            if [ "$mTlsCrashdumpUpload" == "true" ]; then
-		if [ "$DEVICE_TYPE" = "broadband" ]; then
-                      ec=` exec_curl_mtls "$CURL_ARGS" "DumpUL" "$fqdn"`
-		elif [ "$DEVICE_TYPE" = "mediaclient" ]; then
-		       ec=` exec_curl_mtls "$CURL_ARGS" "logMessage"`
-		fi
+            if [ "$DEVICE_TYPE" = "broadband" ]; then
+                ec=` exec_curl_mtls "$CURL_ARGS" "DumpUL" "$fqdn"`
+            elif [ "$DEVICE_TYPE" = "mediaclient" ]; then
+                ec=` exec_curl_mtls "$CURL_ARGS" "logMessage"`
             else
-                CURL_CMD="curl $CERT $CURL_ARGS"
-                CURL_REMOVE_HEADER=`echo $CURL_CMD | sed "s/AWSAccessKeyId=.*Signature=.*&//g;s/-H .*https/https/g"`
-                CURL_REMOVE_CERT_KEYS=`echo $CURL_REMOVE_HEADER |sed 's/devicecert_1.*-v/devicecert_1.pk12<masked> -v/' |sed 's/staticXpkiCrt.*-v/staticXpkiCrt.pk12<masked> -v/'`
-                logMessage "URL_CMD: $CURL_REMOVE_CERT_KEYS"
-                result=` eval $CURL_CMD > $HTTP_CODE`
-                ec=$?
+                echo "[ERROR] Unknown DEVICE_TYPE: $DEVICE_TYPE"
+                ec=1
             fi
 
             if [ "$DEVICE_TYPE" != "broadband" ]; then
