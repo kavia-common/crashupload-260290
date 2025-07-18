@@ -22,6 +22,7 @@
 #Uploads coredumps to an ftp server if there are any
 LOGMAPPER_FILE="/etc/breakpad-logmapper.conf"
 LOG_FILES="/tmp/minidump_log_files.txt"
+
 if [ -f /lib/rdk/t2Shared_api.sh ]; then
     source /lib/rdk/t2Shared_api.sh
     IS_T2_ENABLED="true"
@@ -77,6 +78,12 @@ fi
 
 # Log file setup
 CORE_LOG="$LOG_PATH/core_log.txt"
+
+if [ "$DEVICE_TYPE" = "extender" ];then
+    CORE_LOG="/var/log/messages"
+    CORE_PATH=/minidumps
+fi
+
 if [[ ! -f $CORE_LOG ]]; then
     touch $CORE_LOG
     chmod a+w $CORE_LOG
@@ -85,6 +92,8 @@ fi
 #Check for coredump and minidump files
 if [ "$DEVICE_TYPE" = "broadband" ];then
     if [ ! -e $CORE_PATH/*.dmp ]; then exit 0; fi
+elif [ "$DEVICE_TYPE" = "extender" ];then
+    if [ ! -e $CORE_PATH/*.dmp ]; then exit 0; fi
 else
     if [ ! -e $MINIDUMPS_PATH/*.dmp* -a ! -e $CORE_PATH/*_core*.* ]; then exit 0; fi
 fi
@@ -92,6 +101,12 @@ fi
 if [ -f /lib/rdk/getpartnerid.sh ]; then
     source /lib/rdk/getpartnerid.sh
     partnerId="$(getPartnerId)"
+fi
+
+if [ "$DEVICE_TYPE" = "extender" ];then
+    partnerId=$(cat $PERSISTENT_PATH/account | grep -o '"partnerId":"[^"]*' | sed 's/"partnerId":"//')
+    ARM_INTERFACE=$(getWanInterfaceName)
+    logMessage "ARM $ARM_INTERFACE"
 fi
 
 if [ -f $RDK_PATH/utils.sh ];then
@@ -258,7 +273,12 @@ MODEL_NUM_DEFAULT_VALUE="UNKNOWN"
 logMessage()
 {
     message="$1"
-    echo "`/bin/timestamp` [PID:$$]: $message" >> $CORE_LOG
+    if [ "$DEVICE_TYPE" = "extender" ];then
+	POD_TIMESTAMP=$(date +"%b %d %H:%M:%S")
+	echo "$POD_TIMESTAMP CRASH_UPLOAD[$$]: $message" >> $CORE_LOG
+    else
+    	echo "`/bin/timestamp` [CRASH_UPLOAD] [PID:$$]: $message" >> $CORE_LOG
+    fi
 }
 
 tlsLog()
@@ -453,7 +473,7 @@ if [ "$DUMP_FLAG" == "1" ] ; then
     CRASH_PORTAL_PATH="/opt/crashportal_uploads/coredumps/"
 else
     logMessage "starting minidump processing"
-    if [ "$DEVICE_TYPE" = "broadband" ];then
+    if [ "$DEVICE_TYPE" = "broadband" ] || [ "$DEVICE_TYPE" = "extender" ];then
         WORKING_DIR="/minidumps"
         MINIDUMPS_PATH="/minidumps"
     else
@@ -472,7 +492,7 @@ if [ -z "$WORKING_DIR" ] || [ -z "$(ls -A $WORKING_DIR 2> /dev/null)" ];then
 	exit 0
 fi
 
-if [ "$DEVICE_TYPE" = "broadband" ];then
+if [ "$DEVICE_TYPE" = "broadband" ] || [ "$DEVICE_TYPE" = "extender" ];then
      PORTAL_URL="rdkbcrashportal.stb.r53.xcal.tv"
      REQUEST_TYPE=18
 else
@@ -747,7 +767,18 @@ if [ "$DEVICE_TYPE" = "hybrid" ] || [ "$DEVICE_TYPE" = "mediaclient" ]; then
     fi
 fi
 
-if [ "$DEVICE_TYPE" != "broadband" ];then
+if [ "$DEVICE_TYPE" = "broadband" ] || [ "$DEVICE_TYPE" = "extender" ];then
+    network_commn_status
+    #WAN_STATE=`sysevent get wan-status`
+    #EROUTER_IP=`ifconfig $WAN_INTERFACE | grep "inet addr" | cut -d ":" -f2 | cut -d " " -f1`
+    #while [ "$WAN_INTERFACE" != "started" ] && [ "$EROUTER" != "" ];do
+    #    sleep 5
+    #    WAN_STATE=`sysevent get wan-status`
+    #    if [ ! "$EROUTER_IP" ];then
+    #        EROUTER_IP=`ifconfig $WAN_INTERFACE | grep "inet addr" | cut -d ":" -f2 | cut -d " " -f1`
+    #    fi
+    #done
+else
     # wait the internet connection once after boot
     NETWORK_TESTED="/tmp/route_available"
     NETWORK_TEST_ITERATIONS=18
@@ -792,17 +823,6 @@ if [ "$DEVICE_TYPE" != "broadband" ];then
     else
         logMessage "Received $SYSTEM_TIME_TESTED flag"
     fi
-else
-    network_commn_status
-    #WAN_STATE=`sysevent get wan-status`
-    #EROUTER_IP=`ifconfig $WAN_INTERFACE | grep "inet addr" | cut -d ":" -f2 | cut -d " " -f1`
-    #while [ "$WAN_INTERFACE" != "started" ] && [ "$EROUTER" != "" ];do
-    #    sleep 5
-    #    WAN_STATE=`sysevent get wan-status`
-    #    if [ ! "$EROUTER_IP" ];then 
-    #        EROUTER_IP=`ifconfig $WAN_INTERFACE | grep "inet addr" | cut -d ":" -f2 | cut -d " " -f1`
-    #    fi
-    #done
 fi
 # Upon exit, remove locking
 trap finalize EXIT
@@ -843,6 +863,7 @@ is_box_rebooting()
 }
 # Get the MAC address of the box
 MAC=`getMacAddressOnly`
+
 # Ensure MAC is not empty
 checkMAC
 
@@ -964,8 +985,10 @@ uploadToS3()
     #get signed parameters from server
     local OIFS=$IFS
     IFS=$'\n'
-    
-    if [ "$DEVICE_TYPE" != "broadband" ]; then
+
+    if [ "$DEVICE_TYPE" = "extender" ];then
+	logMessage "S3_AMAZON_SIGNING_URL $S3_AMAZON_SIGNING_URL"    
+    elif [ "$DEVICE_TYPE" != "broadband" ]; then
         S3_AMAZON_SIGNING_URL=$(tr181 -g Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.CrashUpload.S3SigningUrl 2>&1)
         if [ -z "$S3_AMAZON_SIGNING_URL" ];then
             . /etc/device.properties
@@ -995,6 +1018,9 @@ uploadToS3()
           if [ "$core_output" = "ARM" ];then 
                 IF_OPTION="$ARM_INTERFACE"
           fi
+    elif [ "$DEVICE_TYPE" = "extender" ]; then
+        ARM_INTERFACE=$(getWanInterfaceName)
+	IF_OPTION="$ARM_INTERFACE"
     fi
 
     logMessage "RFC_EncryptCloudUpload_Enable:$encryptionEnable"
@@ -1056,11 +1082,12 @@ uploadToS3()
         fi
     fi
     FQDN=`echo "$S3_AMAZON_SIGNING_URL" | awk -F/ '{print $3}'`
-    if [ "$DEVICE_TYPE" = "broadband" ]; then
+    if [ "$DEVICE_TYPE" = "broadband" ] || [ "$DEVICE_TYPE" = "extender" ]; then
         local ec=` exec_curl_mtls "$CURL_ARGS" "DumpUL" "$FQDN"`
     elif [ "$DEVICE_TYPE" = "mediaclient" ]; then
               ec=` exec_curl_mtls "$CURL_ARGS" "logMessage"`
     else
+	logMessage "Unknown device"
         echo "[ERROR] Unknown DEVICE_TYPE: $DEVICE_TYPE"
         ec=1
     fi
@@ -1127,7 +1154,7 @@ uploadToS3()
                 fi
             fi
 	    fqdn=`echo "$S3_URL" | awk -F/ '{print $3}'`
-            if [ "$DEVICE_TYPE" = "broadband" ]; then
+            if [ "$DEVICE_TYPE" = "broadband" ] || [ "$DEVICE_TYPE" = "extender" ]; then
                 ec=` exec_curl_mtls "$CURL_ARGS" "DumpUL" "$fqdn"`
             elif [ "$DEVICE_TYPE" = "mediaclient" ]; then
                 ec=` exec_curl_mtls "$CURL_ARGS" "logMessage"`
@@ -1181,15 +1208,19 @@ uploadToS3()
 VERSION_FILE="version.txt"
 VERSION_FILE_PATH="/${VERSION_FILE}"
 boxType=$BOX_TYPE
+
 if [ "$DEVICE_TYPE" = "broadband" ];then
     #we are swaping dmcli and device.properties since dmcli will not work once rbus service is down
     modNum=$MODEL_NUM
     if [ ! "$modNum" ];then
         modNum=`dmcli eRT getv Device.DeviceInfo.ModelName | grep value | cut -d ":" -f 3 | tr -d ' ' `
     fi
+elif [ "$DEVICE_TYPE" = "extender" ];then
+    modNum=$(getModelNum)
 else
     modNum=`sh $RDK_PATH/getDeviceDetails.sh read model_number`
 fi
+
 # Ensure modNum is not empty
 checkParameter modNum
 
@@ -1635,7 +1666,7 @@ processDumps()
                            logMessage "Compression Failed ."
 		        fi
                     fi
-                elif [ "$DEVICE_TYPE" = "broadband" ]; then
+                elif [ "$DEVICE_TYPE" = "broadband" ] || [ "$DEVICE_TYPE" = "extender" ]; then
                     files="$tgzFile $dumpName $VERSION_FILE $CORE_LOG"
                     add_crashed_log_file $files
                     nice -n 19 tar -zcvf $files 2>&1 | logStdout
